@@ -713,6 +713,36 @@ class TouchDriver:
 
 
 class BitBox03Tests(SimulatorTestCase):
+    def test_bip85_menu(self):
+        class SelectIndex(Driver):
+            def gestures(self, event):
+                if event["screen"] == "trinary_choice":
+                    return b'{"event":"tap","x":350,"y":400}\n'
+                if event["screen"] == "menu":
+                    self.reject_next = REJECT  # Stop at the keypath confirmation.
+                    forward = b'{"event":"tap","x":360,"y":620}\n'
+                    select = b'{"event":"tap","x":360,"y":720}\n'
+                    return forward * event["items"].index("3") + select
+                return super().gestures(event)
+
+        for tickless in (True, False):
+            with self.subTest(tickless=tickless):
+                simulator = self.simulator(
+                    "--preseed", "--unlock", driver=SelectIndex, tickless=tickless
+                )
+                api = simulator.api()
+                self.addCleanup(api.close)
+                # A lost Select leaves the API waiting indefinitely.
+                timeout = threading.Timer(30, simulator.process.kill)
+                timeout.start()
+                try:
+                    with self.assertRaises(bitbox_api_protocol.UserAbortException):
+                        api.bip85_bip39()
+                finally:
+                    timeout.cancel()
+                events = [json.loads(line) for line in simulator.stop().splitlines()]
+                self.assertIn("Index: 3", [e["body"] for e in events if e["screen"] == "status"])
+
     def test_setup_actions(self):
         self.check_setup_actions()
 

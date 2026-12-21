@@ -61,4 +61,9 @@ impl TouchScreen {
     pub fn push(&mut self, event: TouchScreenEvent) {
         unsafe { self.events.as_mut().push_back(event) }
     }
+
+    pub fn has_pending_transition(&self) -> bool {
+        // The last sample stays in the queue as the current pointer state.
+        unsafe { self.events.as_ref() }.len() > 1
+    }
 }
