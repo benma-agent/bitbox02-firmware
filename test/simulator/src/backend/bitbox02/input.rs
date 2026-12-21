@@ -103,6 +103,8 @@ impl Gesture {
                     emit_pinch(EVENT_SLIDE_RELEASED);
                 } else if let Self::Pinch { duration_ms } = self {
                     return Some(now + Duration::from_millis(duration_ms.into()));
+                } else {
+                    crate::actions::hold_until_close();
                 }
             }
         }
@@ -136,6 +138,7 @@ impl Input {
             self.release_at = None;
         }
         if let Some(event) = self.socket.poll::<InputEvent<Gesture>>()?
+            && !crate::actions::holding()
             && let Some(gesture) = event.gesture(Gesture::resolve)
         {
             self.release_at = gesture.apply(now);
@@ -251,6 +254,48 @@ mod tests {
         }
         assert!(matches!(spin(&mut confirm), std::task::Poll::Ready(Ok(()))));
         drop(confirm);
+        bitbox02::screen::process(true);
+    }
+
+    #[async_test::test]
+    async fn test_input_poll_during_confirmation() {
+        let mut hal = Backend::init_hal().unwrap();
+        let mut input = Input::bind(0).unwrap();
+        let mut client = TcpStream::connect(input.socket.addr()).unwrap();
+        crate::actions::init(true);
+        let params = ConfirmParams {
+            longtouch: true,
+            ..Default::default()
+        };
+        let mut confirm: Task<'_, _> = Box::pin(hal.ui().confirm(&params));
+        assert!(spin(&mut confirm).is_pending());
+        client.write_all(b"{\"event\":\"accept\"}\n").unwrap();
+        let start = Instant::now();
+        for frame in 0..100 {
+            if frame == 30 {
+                client
+                    .write_all(b"{\"event\":\"tap\",\"slider\":\"bottom\",\"position\":128}\n")
+                    .unwrap();
+            }
+            input
+                .poll(start + Duration::from_millis(frame * 17))
+                .unwrap();
+            bitbox02::screen::process(true);
+            if frame == 30 {
+                assert!(crate::actions::holding());
+            }
+        }
+        assert!(matches!(spin(&mut confirm), std::task::Poll::Ready(Ok(()))));
+        assert!(!crate::actions::holding());
+        drop(confirm);
+
+        let mut confirm: Task<'_, _> = Box::pin(hal.ui().confirm(&params));
+        assert!(spin(&mut confirm).is_pending());
+        client.write_all(b"{\"event\":\"accept\"}\n").unwrap();
+        input.poll(Instant::now()).unwrap();
+        assert!(crate::actions::holding());
+        drop(confirm);
+        assert!(!crate::actions::holding());
         bitbox02::screen::process(true);
     }
 

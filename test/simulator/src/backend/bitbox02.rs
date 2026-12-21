@@ -289,7 +289,7 @@ impl Backend {
 
     pub fn input(&mut self, window: &Window, event: WindowEvent) {
         match event {
-            WindowEvent::CursorMoved { position, .. } => {
+            WindowEvent::CursorMoved { position, .. } if !crate::actions::holding() => {
                 //debug!("{position:?}");
                 let (x, y) = GEOMETRY.window_to_logical(window, position);
                 let xrel = x - self.mouse_last_x;

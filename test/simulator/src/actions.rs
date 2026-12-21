@@ -87,12 +87,30 @@ impl Prompt {
     }
 }
 
+#[derive(Clone, Copy)]
+enum State {
+    Idle,
+    Ready(Prompt),
+    #[cfg(not(feature = "product-bitbox03"))]
+    Holding,
+}
+
 thread_local! {
-    static CURRENT: Cell<Option<Prompt>> = const { Cell::new(None) };
+    static CURRENT: Cell<State> = const { Cell::new(State::Idle) };
 }
 
 fn clear() {
-    CURRENT.set(None);
+    CURRENT.set(State::Idle);
+}
+
+#[cfg(not(feature = "product-bitbox03"))]
+pub fn hold_until_close() {
+    CURRENT.set(State::Holding);
+}
+
+#[cfg(not(feature = "product-bitbox03"))]
+pub fn holding() -> bool {
+    matches!(CURRENT.get(), State::Holding)
 }
 
 #[derive(Deserialize)]
@@ -107,7 +125,7 @@ impl<T> InputEvent<T> {
         match self {
             Self::Gesture(gesture) => Some(gesture),
             Self::Action { event } => {
-                if let Some(prompt) = CURRENT.get()
+                if let State::Ready(prompt) = CURRENT.get()
                     && prompt.actions().contains(&event)
                 {
                     return Some(resolve(event, prompt));
@@ -144,7 +162,7 @@ fn observe<const QUIET: bool>(screen: Screen<'_>) -> Option<fn()> {
         return Some(clear);
     }
     let prompt = Prompt::from_screen(&screen);
-    CURRENT.set(prompt);
+    CURRENT.set(prompt.map_or(State::Idle, State::Ready));
     let menu = match screen {
         Screen::Menu { words } => words,
         _ => &[],
@@ -211,6 +229,6 @@ mod tests {
 
         let _fee = log::total_fee("1 ETH", "0 ETH", true);
         log::status("Cancelled", false);
-        assert!(CURRENT.get().is_none());
+        assert!(matches!(CURRENT.get(), State::Idle));
     }
 }

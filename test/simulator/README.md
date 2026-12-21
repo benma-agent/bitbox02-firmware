@@ -155,6 +155,10 @@ At 60 Hz the arrows meet after about 1.5 seconds. A pinch holds subsequent
 input for the full `duration_ms`. With `--tickless`, a pinch completes
 immediately regardless of `duration_ms`.
 
+During a long press started by `accept`, the simulator ignores mouse and
+socket input until the prompt closes. This keeps a slider release from
+interrupting the confirmation.
+
 Once typing starts, a top-left tap backs up one step. Send
 `{"event":"reject"}` to cancel the whole entry. Password setup then
 asks you to confirm the cancellation.
