@@ -401,7 +401,18 @@ class SimulatorTests(SimulatorTestCase):
         api = simulator.api()
         self.addCleanup(api.close)
         api.bip85_bip39()
-        simulator.stop()
+        events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertEqual(
+            [e for e in events if e["screen"] in ("menu", "menu_item")],
+            [
+                {
+                    "level": "INFO",
+                    "screen": "menu",
+                    "title": "Select index",
+                    "items": ["0", "1", "2", "3", "4", "More"],
+                }
+            ],
+        )
 
     def test_hangup_reconnect(self):
         simulator = self.simulator()

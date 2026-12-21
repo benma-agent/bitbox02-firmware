@@ -163,16 +163,8 @@ fn observe<const QUIET: bool>(screen: Screen<'_>) -> Option<fn()> {
     }
     let prompt = Prompt::from_screen(&screen);
     CURRENT.set(prompt.map_or(State::Idle, State::Ready));
-    let menu = match screen {
-        Screen::Menu { words } => words,
-        _ => &[],
-    };
     if !QUIET {
-        let mut out = io::stdout().lock();
-        let _ = write_event(&mut out, screen, prompt);
-        for text in menu {
-            let _ = write_event(&mut out, Screen::MenuItem { text }, None);
-        }
+        let _ = write_event(&mut io::stdout().lock(), screen, prompt);
     }
     match prompt {
         Some(Prompt::Orientation) | None => None,

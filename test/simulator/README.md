@@ -99,6 +99,14 @@ For example, a BitBox02 transaction review can end with these events.
 
 Swap prompts include the displayed `title` and both amounts in `from` and `to`.
 
+A single `menu` line contains the complete list of `items` in display order.
+The `title` is an empty string when the menu has no title. A driver can
+look up the desired item's index before sending any taps.
+
+```jsonl
+{"level":"INFO","screen":"menu","title":"Select index","items":["0","1","2","3","4","More"]}
+```
+
 Capture the stream directly from the executable for CI.
 
 ```sh
@@ -111,7 +119,6 @@ screen log. Pass `--quiet` to suppress the screen log and show only warnings and
 Debug ARM firmware logs screens as text over RTT. The `actions` field is
 simulator-only. Release firmware omits screen logging.
 
-A `menu` event is followed by `menu_item` events with the displayed `text`.
 The fields `show_mnemonic.words` and `quiz_mnemonic_word.choices` contain
 space-separated words. The simulator and ARM debug firmware log this content
 in plain text. Use only test wallets.

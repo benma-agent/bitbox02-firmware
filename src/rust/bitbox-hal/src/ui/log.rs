@@ -88,7 +88,7 @@ pub fn enter_string(params: &EnterStringParams<'_>, can_cancel: CanCancel) -> Gu
 pub fn menu(title: Option<&str>, words: &[&str]) -> Guard {
     let count = words.len();
     let title = title.unwrap_or_default();
-    let guard = screen!("menu", title, count; Screen::Menu { words });
+    let guard = screen!("menu", title, count; Screen::Menu { title, items: words });
     #[cfg(not(feature = "simulator"))]
     for (index, text) in words.iter().enumerate() {
         screen!("menu_item", index, text);

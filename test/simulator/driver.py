@@ -26,7 +26,6 @@ class Driver:
         self.reject_next = None
         self.word_taps = iter(())
         self.words = iter(())
-        self.menu_choice = None
 
     def gestures(self, event):
         actions = event.get("actions", [])
@@ -40,17 +39,14 @@ class Driver:
         screen = event["screen"]
         if screen == "trinary_choice":
             self.word_taps = iter(WORD_TAPS)
-            self.menu_choice = "0"  # BIP85 index
             return FORWARD
         if screen == "enter_string":
-            self.menu_choice = "tide"  # Last recovery word
             keys = {"L": tap("bottom", 10), "M": SELECT, "R": FORWARD}
             return b"".join(keys[key] for key in next(self.word_taps)) + NEXT
-        if screen == "menu_item" and self.menu_choice is not None:
-            if event["text"] == self.menu_choice:
-                self.menu_choice = None
-                return SELECT
-            return FORWARD
+        if screen == "menu":
+            items = event["items"]
+            choice = "0" if "0" in items else "tide"  # BIP85 index or last recovery word
+            return FORWARD * items.index(choice) + SELECT
         if screen == "show_mnemonic":
             words = event["words"].split()
             self.words = iter(words)

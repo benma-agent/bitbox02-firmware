@@ -48,11 +48,8 @@ pub enum Screen<'a> {
         can_cancel: bool,
     },
     Menu {
-        #[serde(skip)]
-        words: &'a [&'a str],
-    },
-    MenuItem {
-        text: &'a str,
+        title: &'a str,
+        items: &'a [&'a str],
     },
     TrinaryChoice,
     ShowMnemonic {
