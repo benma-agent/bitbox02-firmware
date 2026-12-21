@@ -112,7 +112,6 @@ pub fn build_confirm_screen(
     actions.set_height(82);
     actions.set_layout(lvgl::LvLayout::LV_LAYOUT_FLEX);
     actions.set_flex_flow(lvgl::LvFlexFlow::LV_FLEX_FLOW_ROW);
-    actions.set_style_flex_main_place(lvgl::LvFlexAlign::LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
     actions.set_style_pad_top(0, 0);
     actions.set_style_pad_bottom(0, 0);
     actions.set_style_pad_left(0, 0);
@@ -121,11 +120,16 @@ pub fn build_confirm_screen(
     actions.set_style_border_width(0, 0);
     actions.set_style_bg_opa(LvOpacityLevel::LV_OPA_TRANSP as u8, 0);
 
-    let reject_responder = responder.clone();
-    let reject = build_nav_button(&actions, NavIcon::Cancel);
-    reject
-        .add_click_cb(move || reject_responder.resolve(Err(UserAbort)))
-        .expect("failed to register reject callback");
+    if params.accept_only {
+        actions.set_style_flex_main_place(lvgl::LvFlexAlign::LV_FLEX_ALIGN_END, 0);
+    } else {
+        actions.set_style_flex_main_place(lvgl::LvFlexAlign::LV_FLEX_ALIGN_SPACE_BETWEEN, 0);
+        let reject_responder = responder.clone();
+        let reject = build_nav_button(&actions, NavIcon::Cancel);
+        reject
+            .add_click_cb(move || reject_responder.resolve(Err(UserAbort)))
+            .expect("failed to register reject callback");
+    }
 
     let accept = build_nav_button(&actions, NavIcon::Confirm);
     accept
@@ -217,6 +221,22 @@ mod tests {
             assert_eq!(text_font(&body), lvgl::fonts::INTER_REGULAR_32.as_ptr());
             assert!(!is_text_centered(&body));
             assert_eq!(label_text(body), "Body");
+        }
+    }
+
+    #[test]
+    fn test_build_confirm_screen_accept_only() {
+        let _lock = lock_and_init();
+        for accept_only in [false, true] {
+            let harness = Harness::new(&ConfirmParams {
+                accept_only,
+                ..Default::default()
+            });
+            let actions = harness.screen.child(2).unwrap();
+            let confirm_index = if accept_only { 0 } else { 1 };
+            let confirm = actions.child(confirm_index).unwrap();
+            assert!(actions.child(confirm_index + 1).is_none());
+            assert_eq!(coords(&confirm).x2, coords(&actions).x2);
         }
     }
 
