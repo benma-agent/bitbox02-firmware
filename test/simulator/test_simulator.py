@@ -38,11 +38,6 @@ from bitbox02.communication.generated import (
 from bitbox02.communication.u2fhid import u2fhid
 
 
-def tap(slider, position):
-    return action("tap", slider=slider, position=position)
-
-
-SELECT = tap("bottom", 128)
 TARGET = Path(__file__).parent / "target"
 BINARY = (TARGET / "release/simulator").resolve()
 LEGACY = False
@@ -268,12 +263,16 @@ class SimulatorTestCase(unittest.TestCase):
         api = simulator.api()
         self.addCleanup(api.close)
         self.assertFalse(api.device_info()["initialized"])
+        api.set_device_language("de")
         simulator.driver.inputs = repeat("1234")
         restore(api)
         self.assertTrue(api.device_info()["initialized"])
         self.assertEqual(api.root_fingerprint(), fingerprint)
         api.show_mnemonic()
         events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertEqual(
+            [e["message"] for e in events if e["screen"] == "trinary_choice"], ["Wie viele Wörter?"]
+        )
         self.assertEqual(
             [e["words"] for e in events if e["screen"] == "show_mnemonic"], [MNEMONIC] * 2
         )
@@ -448,7 +447,7 @@ class SimulatorTests(SimulatorTestCase):
             deadline = time.monotonic() + 30
             while not select.select([device.connection], [], [], 0.25)[0]:
                 self.assertLess(time.monotonic(), deadline)
-                controls.sendall(SELECT)
+                controls.sendall(action("accept"))
         self.assertEqual(device.read(64, 1000)[:5], report[:5])
         self.assertEqual(simulator.stop(), "")
         simulator.errors.seek(0)
@@ -470,7 +469,7 @@ class SimulatorTests(SimulatorTestCase):
         simulator = self.simulator()
         api = simulator.api()
         self.addCleanup(api.close)
-        simulator.driver.reject_next = tap("top", 10)
+        simulator.driver.reject_next = action("tap", slider="top", position=10)
         with self.assertRaises(bitbox_api_protocol.UserAbortException):
             api.set_device_name("Rejected")
         self.assertNotEqual(api.device_info()["name"], "Rejected")
@@ -662,11 +661,11 @@ class SimulatorTests(SimulatorTestCase):
             wait_for_screen(b'"orientation_ready"', 1 if tickless else 10)
             if not tickless:
                 self.assertGreaterEqual(time.monotonic() - start, 2.2)
-            tap = time.monotonic()
-            controls.sendall(SELECT)
+            accepted = time.monotonic()
+            controls.sendall(action("accept"))
             wait_for_screen(b'"lockscreen"', 1 if tickless else 5)
             if not tickless:
-                self.assertGreaterEqual(time.monotonic() - tap, 1.3)
+                self.assertGreaterEqual(time.monotonic() - accepted, 1.3)
         simulator.stop()
 
     def test_timeout_during_partial_report(self):

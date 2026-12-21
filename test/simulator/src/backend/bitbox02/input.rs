@@ -218,8 +218,7 @@ mod tests {
     use crate::backend::Backend;
     use crate::core::MNEMONIC;
     use crate::input_socket::MAX_LINE_BYTES;
-    use bitbox_hal::{Hal, Ui, memory::Language, ui::ConfirmParams};
-    use bitbox02_rust::workflow::mnemonic;
+    use bitbox_hal::{Hal, Ui, ui::ConfirmParams};
     use std::io::Write;
     use std::net::TcpStream;
     use util::bb02_async::{Task, spin};
@@ -470,83 +469,25 @@ mod tests {
         bitbox02::screen::process(true);
     }
 
-    struct TestTimer;
-
-    impl bitbox_hal::Timer for TestTimer {
-        async fn delay_for(_: Duration) {}
-    }
-
-    fn drive<T>(future: impl Future<Output = T>, taps: &str) -> T {
-        let mut task: Task<'_, T> = Box::pin(future);
-        for key in taps.chars() {
-            assert!(spin(&mut task).is_pending());
-            bitbox02::screen::process(true);
-            let (slider, position) = match key {
-                'L' => (Slider::Bottom, 10),
-                'M' => (Slider::Bottom, 128),
-                'R' => (Slider::Bottom, 240),
-                'A' => (Slider::Top, 240),
-                'C' => (Slider::Top, 210),
-                _ => panic!("unknown tap"),
-            };
-            Gesture::Tap { slider, position }.apply(Instant::now());
-        }
-        let std::task::Poll::Ready(result) = spin(&mut task) else {
-            panic!("missing tap");
-        };
-        bitbox02::screen::process(true);
-        result
-    }
-
     #[async_test::test]
-    async fn test_get_with_language() {
-        let _hal = Backend::init_hal().unwrap();
-        let mut ui = bitbox02::hal::ui::BitBox02Ui::<TestTimer>::new();
-        let mut taps = String::from("R");
-        for line in include_str!("../../../word-taps.txt").lines() {
-            taps.push_str(line.split_once(' ').unwrap().1);
-            taps.push('A');
-        }
-        taps.push_str("RRRRRRRMA");
-        for language in [Language::English, Language::German, Language::English] {
-            let mnemonic = drive(mnemonic::get_with_language(&mut ui, language), &taps)
-                .map_err(|_| ())
-                .unwrap();
-            assert_eq!(mnemonic.as_str(), MNEMONIC);
-        }
-    }
-
-    struct Random(u8);
-
-    impl bitbox_hal::Random for Random {
-        fn factory_randomness(&mut self) -> &'static [u8; 32] {
-            &[0; 32]
-        }
-
-        fn mcu_32_bytes(&mut self, out: &mut [u8; 32]) {
-            // Keep the correct word first and give each distractor a distinct index.
-            out[1] = self.0;
-            self.0 = (self.0 + 1) % 5;
-        }
-    }
-
-    #[async_test::test]
-    async fn test_show_and_confirm_mnemonic() {
+    async fn test_input_poll_show_mnemonic() {
         let mut hal = Backend::init_hal().unwrap();
+        let mut input = Input::bind(0).unwrap();
+        let mut client = TcpStream::connect(input.socket.addr()).unwrap();
+        crate::actions::init(true);
         let words: Vec<_> = MNEMONIC.split(' ').collect();
         for count in [12, 18, 24, 12] {
-            let taps = format!("A{}CA{}", "R".repeat(count - 1), "M".repeat(count));
-            drive(
-                mnemonic::show_and_confirm_mnemonic(
-                    hal.ui(),
-                    &mut Random(0),
-                    &words[..count],
-                    Language::English,
-                ),
-                &taps,
-            )
-            .map_err(|_| ())
-            .unwrap();
+            let mut review: Task<'_, _> = Box::pin(hal.ui().show_mnemonic(&words[..count]));
+            assert!(spin(&mut review).is_pending());
+            client.write_all(b"{\"event\":\"accept\"}\n").unwrap();
+            loop {
+                input.poll(Instant::now()).unwrap();
+                bitbox02::screen::process(true);
+                if !crate::actions::pending() {
+                    break;
+                }
+            }
+            assert!(matches!(spin(&mut review), std::task::Poll::Ready(Ok(()))));
         }
     }
 }
