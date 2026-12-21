@@ -9,8 +9,8 @@ All products support `--nogui` for headless operation. It requires
 
 ## Client actions
 
-For client tests, start with the unlocked test wallet and use `accept` and
-`reject` to answer prompts on BitBox02, Nova and BitBox03.
+For client tests, start with the unlocked test wallet. The same actions work
+on BitBox02, Nova and BitBox03. The simulator performs the device gestures.
 
 ```sh
 make simulator DEBUG=no
@@ -27,14 +27,46 @@ one of the listed responses. Send one JSON object followed by a newline to
 
 | Input | Effect |
 | --- | --- |
-| `{"event":"accept"}` | Choose the default orientation, approve a prompt or submit the current text. |
+| `{"event":"accept"}` | Choose the default orientation, approve a prompt, submit the current text or continue past the recovery words. |
 | `{"event":"reject"}` | Cancel the current prompt, including partially entered text. Only available when listed in `actions`. |
+| `{"event":"choose","value":"right"}` | Choose a labeled option on `trinary_choice`. Values are `left`, `middle` and `right`. |
+| `{"event":"select","index":3}` | Select and confirm an item in `menu` or `quiz_mnemonic_word`. Indices start at zero. |
+| `{"event":"input","value":"boring"}` | Type and submit a complete value on `enter_string`, including recovery word entry. |
+
+Send one response per prompt, then wait for the next screen. An unavailable
+action, missing choice, out-of-range index or invalid input produces a warning
+on stderr. The prompt stays open so you can retry.
+
+Use the characters available on the keyboard, up to 149 ASCII characters.
+PINs on BitBox03 and numeric fields take digits only. For recovery words,
+send the full word even when the keyboard can autocomplete it. A word must
+belong to the current list, which can be restricted for the last word.
+There is no separate `accept` after `input`.
 
 On BitBox02 and Nova, send `{"event":"accept"}` when you see
 `{"level":"INFO","screen":"orientation_ready","actions":["accept"]}`.
 Wait for `lockscreen` before connecting the host. On BitBox03, connect the
 host at `welcome`. Accept the pairing prompt on the device and complete
 pairing in the client.
+
+### Restore and review a mnemonic
+
+For a 24-word restore, the simulator asks for the word count. An empty
+label means that option is unavailable.
+
+```jsonl
+{"level":"INFO","screen":"trinary_choice","message":"How many words?","left":"12","middle":"","right":"24","actions":["choose"]}
+```
+
+Send `{"event":"choose","value":"right"}`. For each `enter_string` that
+offers only `input`, send the next word. The 24th word is a `menu`.
+Find the word in `items` and send `select` with that index.
+
+For mnemonic review, read the space-separated `words` on `show_mnemonic`
+and send `{"event":"accept"}`. For each `quiz_mnemonic_word`, split
+`choices` on spaces and find the next word. If it is the third choice,
+send `{"event":"select","index":2}`. BIP85 uses the same review after
+the word count, index selection and keypath confirmation.
 
 ### Test a cancellation
 
@@ -75,16 +107,16 @@ for line in screens:
         controls.sendall(b'{"event":"accept"}\n')
 ```
 
-Respond once per prompt. Unavailable actions produce a warning on stderr.
-To select a menu item or type recovery words, send
-[slider](#slider-input) or [touchscreen](#touchscreen-input) events.
+For UI tests you can also send raw [slider](#slider-input) or
+[touchscreen](#touchscreen-input) events. Use one input method per prompt
+so selection and typing start from the initial UI state.
 
 ## Screen log
 
 Simulator v2 replaces the v1 text log with JSON Lines. Debug and release builds
 write the log to stdout in both graphical and headless modes.
 The log reports readiness, prompts and success or failure. Each line contains
-`level` and `screen`. Prompts that support `accept` or `reject` list them in
+`level` and `screen`. Prompts list their available responses in
 `actions`. Confirmations keep the displayed `title` and `body` so
 clients can check addresses. Use the transaction fields when available
 and avoid relying on the exact wording of prompts.
@@ -101,10 +133,11 @@ Swap prompts include the displayed `title` and both amounts in `from` and `to`.
 
 A single `menu` line contains the complete list of `items` in display order.
 The `title` is an empty string when the menu has no title. A driver can
-look up the desired item's index before sending any taps.
+look up the desired item's index and send `{"event":"select","index":3}`
+to select the fourth item here.
 
 ```jsonl
-{"level":"INFO","screen":"menu","title":"Select index","items":["0","1","2","3","4","More"]}
+{"level":"INFO","screen":"menu","title":"Select index","items":["0","1","2","3","4","More"],"actions":["select"]}
 ```
 
 Capture the stream directly from the executable for CI.
@@ -249,9 +282,9 @@ timing. Omit `--jobs` to run serially or select individual tests with unittest
 arguments.
 
 The integration tests remove display-server environment variables. The
-[test driver](driver.py) uses client actions and sends slider events for
-mnemonic workflows, including the [keyboard taps](word-taps.txt) for the test
-wallet. The tests exercise real Noise sessions, wallet recovery, signing,
+[test driver](driver.py) uses only client actions. Both device suites run
+the same wallet restore, recovery word review and BIP85 tests. Separate UI
+tests exercise raw gestures. The tests cover real Noise sessions, signing,
 payment-request identities, reset, signals, TCP framing and reconnection.
 
 `--binary PATH` tests a packaged or

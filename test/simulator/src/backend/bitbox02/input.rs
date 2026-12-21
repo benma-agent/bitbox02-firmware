@@ -2,16 +2,17 @@
 
 use bitbox02::event::{emit_event, event_slider_data_t, event_t, event_types};
 use serde::Deserialize;
+use std::collections::VecDeque;
 use std::io;
 use std::os::fd::RawFd;
 use std::time::{Duration, Instant};
 
-use crate::actions::{Action, InputEvent, Prompt};
+use crate::actions::Prompt;
 use crate::input_socket::InputSocket;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Slider {
+pub(crate) enum Slider {
     Bottom = 0,
     Top = 1,
 }
@@ -30,9 +31,9 @@ impl Slider {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(tag = "event", rename_all = "snake_case", deny_unknown_fields)]
-enum Gesture {
+pub(crate) enum Gesture {
     Tap {
         slider: Slider,
         position: u8,
@@ -60,26 +61,91 @@ fn emit_pinch(id: event_types) {
 }
 
 impl Gesture {
-    fn resolve(action: Action, prompt: Prompt) -> Self {
-        if matches!(prompt, Prompt::Orientation) {
-            return Self::Tap {
-                slider: Slider::Bottom,
-                position: 128,
-            };
-        }
-        let position = match action {
-            Action::Accept if prompt.longtouch() => return Self::PinchToConfirm,
-            Action::Accept => 240,
-            // The cancel button becomes backspace as soon as typing starts.
-            Action::Reject if matches!(prompt, Prompt::Entry { .. }) => return Self::CancelInput,
-            Action::Reject => 10,
-        };
+    fn tap(slider: Slider, position: u8) -> Self {
         let slider = if super::MIRROR.load(std::sync::atomic::Ordering::Relaxed) {
-            Slider::Bottom
+            match slider {
+                Slider::Top => Slider::Bottom,
+                Slider::Bottom => Slider::Top,
+            }
         } else {
-            Slider::Top
+            slider
         };
         Self::Tap { slider, position }
+    }
+
+    pub fn accept(prompt: &Prompt) -> Self {
+        if matches!(prompt, Prompt::Orientation) {
+            Self::Tap {
+                slider: Slider::Bottom,
+                position: 128,
+            }
+        } else if prompt.longtouch() {
+            Self::PinchToConfirm
+        } else {
+            Self::tap(Slider::Top, 240)
+        }
+    }
+
+    pub fn reject(prompt: &Prompt) -> Self {
+        // The cancel button becomes backspace as soon as typing starts.
+        if matches!(prompt, Prompt::Entry { .. }) {
+            Self::CancelInput
+        } else {
+            Self::backspace()
+        }
+    }
+
+    pub fn backspace() -> Self {
+        Self::tap(Slider::Top, 10)
+    }
+
+    pub fn choose(slot: usize, _available: [bool; 3]) -> Option<Self> {
+        Some(Self::tap(Slider::Bottom, [10, 128, 240][slot]))
+    }
+
+    pub fn menu(index: usize, taps: &mut VecDeque<Self>) {
+        taps.extend(std::iter::repeat_n(Self::tap(Slider::Bottom, 240), index));
+        taps.push_back(Self::tap(Slider::Bottom, 128));
+    }
+
+    pub fn quiz(index: usize, taps: &mut VecDeque<Self>) -> Option<()> {
+        Self::menu(index, taps);
+        Some(())
+    }
+
+    pub fn review(count: usize, taps: &mut VecDeque<Self>) {
+        taps.extend(std::iter::repeat_n(
+            Self::tap(Slider::Bottom, 240),
+            count.saturating_sub(1),
+        ));
+        taps.push_back(Self::tap(Slider::Top, 210));
+    }
+
+    // Mirror the three groups in trinary_input_char.c, including its 3/2/3 split.
+    pub fn letter(letter: u8, mut alphabet: &[u8], taps: &mut VecDeque<Self>) -> Option<()> {
+        let mut index = alphabet.iter().position(|&c| c == letter)?;
+        loop {
+            let n = alphabet.len();
+            let left = if n == 8 { 3 } else { n / 3 };
+            let right = 2 * n / 3;
+            let (start, end, position) = if index < left {
+                (0, left, 10)
+            } else if index < right {
+                (left, right, 128)
+            } else {
+                (right, n, 240)
+            };
+            taps.push_back(Self::tap(Slider::Bottom, position));
+            if end - start == 1 {
+                return Some(());
+            }
+            index -= start;
+            alphabet = &alphabet[start..end];
+        }
+    }
+
+    pub fn switch_keyboard() -> Option<Self> {
+        Some(Self::tap(Slider::Top, 128))
     }
 
     fn apply(self, now: Instant) -> Option<Instant> {
@@ -137,9 +203,8 @@ impl Input {
             emit_pinch(event_types::EVENT_SLIDE_RELEASED);
             self.release_at = None;
         }
-        if let Some(event) = self.socket.poll::<InputEvent<Gesture>>()?
+        if let Some(gesture) = crate::actions::next_gesture(&mut self.socket)?
             && !crate::actions::holding()
-            && let Some(gesture) = event.gesture(Gesture::resolve)
         {
             self.release_at = gesture.apply(now);
         }

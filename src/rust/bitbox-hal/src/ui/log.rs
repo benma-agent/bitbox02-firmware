@@ -71,7 +71,7 @@ pub fn waiting(message: &str) {
     screen!("waiting", message);
 }
 
-pub fn enter_string(params: &EnterStringParams<'_>, can_cancel: CanCancel) -> Guard {
+pub fn enter_string(params: &EnterStringParams<'_>, can_cancel: CanCancel, _preset: &str) -> Guard {
     let title = params.title;
     let hidden = params.hide;
     let wordlist = params.wordlist.is_some();
@@ -81,7 +81,7 @@ pub fn enter_string(params: &EnterStringParams<'_>, can_cancel: CanCancel) -> Gu
     let passphrase = params.passphrase;
     screen!(
         "enter_string", title, hidden, wordlist, longtouch, can_cancel, pin, passphrase;
-        Screen::EnterString { params, can_cancel }
+        Screen::EnterString { params, can_cancel, preset_len: _preset.len() }
     )
 }
 
@@ -96,10 +96,15 @@ pub fn menu(title: Option<&str>, words: &[&str]) -> Guard {
     guard
 }
 
-pub fn choice(message: &str, left: Option<&str>, middle: Option<&str>, right: Option<&str>) {
+pub fn choice(
+    message: &str,
+    left: Option<&str>,
+    middle: Option<&str>,
+    right: Option<&str>,
+) -> Guard {
     // BitBox02 firmware disables Debug formatting, so RTT needs Display values.
     let [left, middle, right] = [left, middle, right].map(Option::unwrap_or_default);
-    screen!("trinary_choice", message, left, middle, right; Screen::TrinaryChoice);
+    screen!("trinary_choice", message, left, middle, right; Screen::TrinaryChoice { message, left, middle, right })
 }
 
 pub fn show_mnemonic(words: &[&str]) -> Guard {

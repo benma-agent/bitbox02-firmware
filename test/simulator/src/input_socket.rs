@@ -26,6 +26,9 @@ impl InputSocket {
     }
 
     pub fn idle_fd(&self) -> Option<RawFd> {
+        if crate::actions::pending() {
+            return None;
+        }
         match &self.client {
             None => Some(self.listener.as_raw_fd()),
             Some(client) if client.buffer().is_empty() => Some(client.get_ref().as_raw_fd()),

@@ -6,6 +6,7 @@ mod core;
 mod graphical;
 mod headless;
 mod input_socket;
+mod keyboard;
 mod signals;
 mod tcp;
 #[cfg(test)]
@@ -37,7 +38,7 @@ pub struct Args {
     #[arg(long, requires = "nogui")]
     tickless: bool,
 
-    /// Listen for JSON Lines input (accept, reject, or device gestures) on this localhost TCP port.
+    /// Listen for JSON Lines input (screen actions or device gestures) on this localhost TCP port.
     #[arg(long, value_parser = clap::value_parser!(u16).range(1..))]
     input_port: Option<u16>,
 

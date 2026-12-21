@@ -2,6 +2,7 @@
 
 mod hal;
 mod touch;
+pub(crate) use touch::Gesture;
 
 use super::Geometry;
 use bitbox_hal::Hal;

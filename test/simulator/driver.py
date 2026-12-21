@@ -1,56 +1,60 @@
 # SPDX-License-Identifier: Apache-2.0
 
-"""Input for simulator integration tests."""
+"""Device-independent input for simulator integration tests."""
 
 import json
-from pathlib import Path
 
-# Left, middle and right taps on the wordlist keyboard, up to autocomplete.
-WORD_TAPS = [
-    line.split()[1] for line in Path(__file__).with_name("word-taps.txt").read_text().splitlines()
-]
-
-
-def tap(slider, position):
-    return json.dumps({"event": "tap", "slider": slider, "position": position}).encode() + b"\n"
+MNEMONIC = (
+    "boring mistake dish oyster truth pigeon viable emerge sort crash wire portion "
+    "cannon couple enact box walk height pull today solid off enable tide"
+)
 
 
-NEXT = tap("top", 240)
-FORWARD = tap("bottom", 240)
-SELECT = tap("bottom", 128)
-REJECT = b'{"event":"reject"}\n'
+def action(event, **args):
+    return json.dumps({"event": event, **args}).encode() + b"\n"
+
+
+REJECT = action("reject")
 
 
 class Driver:
     def __init__(self):
         self.reject_next = None
-        self.word_taps = iter(())
         self.words = iter(())
+        self.bip85_index = 3
+        self.num_words = 24
+        self.inputs = iter(())
 
-    def gestures(self, event):
+    def response(self, event):
         actions = event.get("actions", [])
         if self.reject_next and "reject" in actions:
             rejection = self.reject_next
             self.reject_next = None
             return rejection
-        if "accept" in actions:
-            return b'{"event":"accept"}\n'
 
         screen = event["screen"]
         if screen == "trinary_choice":
-            self.word_taps = iter(WORD_TAPS)
-            return FORWARD
-        if screen == "enter_string":
-            keys = {"L": tap("bottom", 10), "M": SELECT, "R": FORWARD}
-            return b"".join(keys[key] for key in next(self.word_taps)) + NEXT
+            self.words = iter(MNEMONIC.split())
+            slot = next(s for s in ("left", "middle", "right") if event[s] == str(self.num_words))
+            return action("choose", value=slot)
         if screen == "menu":
             items = event["items"]
-            choice = "0" if "0" in items else "tide"  # BIP85 index or last recovery word
-            return FORWARD * items.index(choice) + SELECT
+            if "0" in items:
+                choice = str(self.bip85_index)
+                if choice not in items:
+                    self.inputs = iter([choice])
+                    choice = "More"
+            else:
+                choice = next(self.words)  # Last recovery word
+            return action("select", index=items.index(choice))
+        if screen == "enter_string":
+            value = next(self.inputs, None) if "accept" in actions else next(self.words)
+            if value is not None:
+                return action("input", value=value)
         if screen == "show_mnemonic":
-            words = event["words"].split()
-            self.words = iter(words)
-            return FORWARD * (len(words) - 1) + tap("top", 210)
+            self.words = iter(event["words"].split())
         if screen == "quiz_mnemonic_word":
-            return FORWARD * event["choices"].split().index(next(self.words)) + SELECT
+            return action("select", index=event["choices"].split().index(next(self.words)))
+        if "accept" in actions:
+            return action("accept")
         return b""

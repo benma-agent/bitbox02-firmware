@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 import errno
 import hashlib
 import io
+from itertools import repeat
 import json
 import os
 from pathlib import Path
@@ -23,7 +24,7 @@ import unittest
 
 import ecdsa
 
-from driver import Driver, REJECT, SELECT, tap
+from driver import Driver, MNEMONIC, REJECT, action
 
 from bitbox02.bitbox02 import bitbox02
 from bitbox02.communication import PhysicalLayer, bitbox_api_protocol
@@ -37,6 +38,11 @@ from bitbox02.communication.generated import (
 from bitbox02.communication.u2fhid import u2fhid
 
 
+def tap(slider, position):
+    return action("tap", slider=slider, position=position)
+
+
+SELECT = tap("bottom", 128)
 TARGET = Path(__file__).parent / "target"
 BINARY = (TARGET / "release/simulator").resolve()
 LEGACY = False
@@ -123,9 +129,9 @@ class Simulator:
                 pending = lines.pop()
                 for line in lines:
                     event = json.loads(line)
-                    gestures = self.driver.gestures(event)
-                    if gestures:
-                        self.input.sendall(gestures)
+                    response = self.driver.response(event)
+                    if response:
+                        self.input.sendall(response)
         except Exception as error:
             if self.process.poll() is None:
                 self.driver_error = error
@@ -248,6 +254,93 @@ def payment_request(recipient_name="Test Merchant"):
 
 
 class SimulatorTestCase(unittest.TestCase):
+    def test_preseed(self):
+        if LEGACY:
+            self.skipTest("Rust simulator option")
+        simulator = self.simulator("--preseed")
+        api = simulator.api()
+        self.addCleanup(api.close)
+        self.assertTrue(api.device_info()["initialized"])
+        fingerprint = api.root_fingerprint()
+        api.show_mnemonic()
+        self.assertTrue(api.reset())
+        api.close()
+        api = simulator.api()
+        self.addCleanup(api.close)
+        self.assertFalse(api.device_info()["initialized"])
+        simulator.driver.inputs = repeat("1234")
+        restore(api)
+        self.assertTrue(api.device_info()["initialized"])
+        self.assertEqual(api.root_fingerprint(), fingerprint)
+        api.show_mnemonic()
+        events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertEqual(
+            [e["words"] for e in events if e["screen"] == "show_mnemonic"], [MNEMONIC] * 2
+        )
+        self.assertEqual(sum(e["screen"] == "quiz_mnemonic_word" for e in events), 48)
+
+    def test_passphrase_input(self):
+        if LEGACY:
+            self.skipTest("C simulator has no input socket")
+        simulator = self.simulator("--preseed", "--passphrase")
+        phrase = "aBC9 3!@# Z*z[Q\\}n"
+        simulator.driver.inputs = iter(("", phrase))
+        api = simulator.api()
+        self.addCleanup(api.close)
+        api.root_fingerprint()
+        events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertIn(phrase, [e["body"] for e in events if e["screen"] == "confirm"])
+
+    def test_bip85_menu(self):
+        if LEGACY:
+            self.skipTest("C simulator does not emit JSON Lines")
+        simulator = self.simulator("--preseed")
+        api = simulator.api()
+        self.addCleanup(api.close)
+        api.bip85_bip39()
+        events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertEqual(
+            [e for e in events if e["screen"] == "trinary_choice"],
+            [
+                {
+                    "level": "INFO",
+                    "screen": "trinary_choice",
+                    "message": "How many words?",
+                    "left": "12",
+                    "middle": "",
+                    "right": "24",
+                    "actions": ["choose"],
+                }
+            ],
+        )
+        self.assertEqual(
+            [e for e in events if e["screen"] in ("menu", "menu_item")],
+            [
+                {
+                    "level": "INFO",
+                    "screen": "menu",
+                    "title": "Select index",
+                    "items": ["0", "1", "2", "3", "4", "More"],
+                    "actions": ["select"],
+                }
+            ],
+        )
+        self.assertIn("Index: 3", [e["body"] for e in events if e["screen"] == "status"])
+        self.assertEqual(sum(e["screen"] == "quiz_mnemonic_word" for e in events), 24)
+
+    def test_bip85_custom_index(self):
+        if LEGACY:
+            self.skipTest("C simulator has no input socket")
+        simulator = self.simulator("--preseed", "--unlock")
+        simulator.driver.bip85_index = 107
+        simulator.driver.num_words = 12
+        api = simulator.api()
+        self.addCleanup(api.close)
+        api.bip85_bip39()
+        events = [json.loads(line) for line in simulator.stop().splitlines()]
+        self.assertIn("Index: 107", [e["body"] for e in events if e["screen"] == "status"])
+        self.assertEqual(sum(e["screen"] == "quiz_mnemonic_word" for e in events), 12)
+
     def check_actions(self, tickless):
         simulator = self.simulator("--preseed", "--unlock", tickless=tickless)
         api = simulator.api()
@@ -394,26 +487,6 @@ class SimulatorTests(SimulatorTestCase):
         events = [json.loads(line) for line in simulator.stop().splitlines()]
         self.assertIn(name, [event.get("body") for event in events])
 
-    def test_bip85_menu(self):
-        if LEGACY:
-            self.skipTest("C simulator does not emit JSON Lines")
-        simulator = self.simulator("--preseed")
-        api = simulator.api()
-        self.addCleanup(api.close)
-        api.bip85_bip39()
-        events = [json.loads(line) for line in simulator.stop().splitlines()]
-        self.assertEqual(
-            [e for e in events if e["screen"] in ("menu", "menu_item")],
-            [
-                {
-                    "level": "INFO",
-                    "screen": "menu",
-                    "title": "Select index",
-                    "items": ["0", "1", "2", "3", "4", "More"],
-                }
-            ],
-        )
-
     def test_hangup_reconnect(self):
         simulator = self.simulator()
         api = simulator.api()
@@ -464,26 +537,6 @@ class SimulatorTests(SimulatorTestCase):
         self.assertTrue(api.device_info()["mnemonic_passphrase_enabled"])
         simulator.stop()
 
-    def test_preseed(self):
-        if LEGACY:
-            self.skipTest("Rust simulator option")
-        simulator = self.simulator("--preseed")
-        api = simulator.api()
-        self.addCleanup(api.close)
-        self.assertTrue(api.device_info()["initialized"])
-        fingerprint = api.root_fingerprint()
-        api.show_mnemonic()
-        self.assertTrue(api.reset())
-        api.close()
-        api = simulator.api()
-        self.addCleanup(api.close)
-        self.assertFalse(api.device_info()["initialized"])
-        restore(api)
-        self.assertTrue(api.device_info()["initialized"])
-        self.assertEqual(api.root_fingerprint(), fingerprint)
-        api.show_mnemonic()
-        simulator.stop()
-
     def test_reset_disconnect(self):
         if LEGACY:
             self.skipTest("C simulator keeps the reset connection open")
@@ -509,11 +562,11 @@ class SimulatorTests(SimulatorTestCase):
         class DisconnectOnStatus(Driver):
             disconnect = None
 
-            def gestures(self, event):
+            def response(self, event):
                 if event["screen"] == "status" and self.disconnect:
                     disconnect, self.disconnect = self.disconnect, None
                     disconnect()
-                return super().gestures(event)
+                return super().response(event)
 
         simulator = self.simulator(
             "--preseed", "--unlock", tickless=False, driver=DisconnectOnStatus
@@ -702,7 +755,7 @@ class SimulatorTests(SimulatorTestCase):
 class TouchDriver:
     slide = False
 
-    def gestures(self, event):
+    def response(self, event):
         if event["screen"] != "confirm":
             return b""
         if not self.slide:
@@ -713,9 +766,9 @@ class TouchDriver:
 
 
 class BitBox03Tests(SimulatorTestCase):
-    def test_bip85_menu(self):
+    def test_queued_taps(self):
         class SelectIndex(Driver):
-            def gestures(self, event):
+            def response(self, event):
                 if event["screen"] == "trinary_choice":
                     return b'{"event":"tap","x":350,"y":400}\n'
                 if event["screen"] == "menu":
@@ -723,7 +776,7 @@ class BitBox03Tests(SimulatorTestCase):
                     forward = b'{"event":"tap","x":360,"y":620}\n'
                     select = b'{"event":"tap","x":360,"y":720}\n'
                     return forward * event["items"].index("3") + select
-                return super().gestures(event)
+                return super().response(event)
 
         for tickless in (True, False):
             with self.subTest(tickless=tickless):

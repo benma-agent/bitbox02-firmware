@@ -46,12 +46,19 @@ pub enum Screen<'a> {
         params: &'a EnterStringParams<'a>,
         #[serde(skip)]
         can_cancel: bool,
+        #[serde(skip)]
+        preset_len: usize,
     },
     Menu {
         title: &'a str,
         items: &'a [&'a str],
     },
-    TrinaryChoice,
+    TrinaryChoice {
+        message: &'a str,
+        left: &'a str,
+        middle: &'a str,
+        right: &'a str,
+    },
     ShowMnemonic {
         words: &'a str,
     },

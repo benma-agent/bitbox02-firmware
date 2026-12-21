@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 mod input;
+pub(crate) use input::Gesture;
 
 use std::collections::VecDeque;
 use std::rc::Rc;

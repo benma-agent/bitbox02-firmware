@@ -28,6 +28,7 @@ edition-btc-only = [
 ]
 
 [dependencies]
+bip39 = { git = "https://github.com/BitBoxSwiss/rust-bip39.git", branch = "bitbox-20250922", default-features = false }
 bitbox-hal = { path = "../../src/rust/bitbox-hal", features = ["simulator"] }
 bitbox03 = { path = "../../src/rust/bitbox03", optional = true, features = ["simulator"] }
 bitbox-lvgl = { path = "../../src/rust/bitbox-lvgl", optional = true }
