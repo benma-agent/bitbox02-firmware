@@ -355,7 +355,7 @@ impl<Timer> BitBox03Ui<Timer> {
     }
 
     pub fn show_welcome(&mut self) {
-        log_screen!(simple("welcome"));
+        log_screen!(welcome());
         let screen = LvObj::new().unwrap();
         screen.set_layout(lvgl::LvLayout::LV_LAYOUT_FLEX);
         screen.set_flex_flow(lvgl::LvFlexFlow::LV_FLEX_FLOW_COLUMN);

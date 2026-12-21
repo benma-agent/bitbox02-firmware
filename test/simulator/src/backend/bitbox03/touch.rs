@@ -28,11 +28,12 @@ impl Gesture {
         // LVGL computes the slider knob's hit area when drawing. An action can
         // arrive before the first refresh of a newly loaded screen.
         LvDisplay::get_default().unwrap().refresh_now().unwrap();
+        let keyboard = matches!(prompt, Prompt::Entry { keyboard: true, .. });
         match action {
-            Action::Accept {} if prompt.longtouch && !prompt.keyboard => Self::SlideToConfirm,
-            Action::Accept {} => Self::Tap { x: 370, y: 725 },
-            Action::Reject {} if prompt.longtouch || prompt.keyboard => Self::Tap { x: 450, y: 30 },
-            Action::Reject {} => Self::Tap { x: 90, y: 725 },
+            Action::Accept if prompt.longtouch() && !keyboard => Self::SlideToConfirm,
+            Action::Accept => Self::Tap { x: 370, y: 725 },
+            Action::Reject if prompt.longtouch() || keyboard => Self::Tap { x: 450, y: 30 },
+            Action::Reject => Self::Tap { x: 90, y: 725 },
         }
     }
 }

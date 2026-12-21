@@ -61,18 +61,18 @@ fn emit_pinch(id: event_types) {
 
 impl Gesture {
     fn resolve(action: Action, prompt: Prompt) -> Self {
-        if prompt.orientation {
+        if matches!(prompt, Prompt::Orientation) {
             return Self::Tap {
                 slider: Slider::Bottom,
                 position: 128,
             };
         }
         let position = match action {
-            Action::Accept {} if prompt.longtouch => return Self::PinchToConfirm,
-            Action::Accept {} => 240,
+            Action::Accept if prompt.longtouch() => return Self::PinchToConfirm,
+            Action::Accept => 240,
             // The cancel button becomes backspace as soon as typing starts.
-            Action::Reject {} if prompt.enter_string => return Self::CancelInput,
-            Action::Reject {} => 10,
+            Action::Reject if matches!(prompt, Prompt::Entry { .. }) => return Self::CancelInput,
+            Action::Reject => 10,
         };
         let slider = if super::MIRROR.load(std::sync::atomic::Ordering::Relaxed) {
             Slider::Bottom
@@ -228,8 +228,6 @@ mod tests {
 
     #[async_test::test]
     async fn test_input_poll_accept_after_pause() {
-        use tracing_subscriber::prelude::*;
-
         let mut hal = Backend::init_hal().unwrap();
         let mut input = Input::bind(0).unwrap();
         let mut client = TcpStream::connect(input.socket.addr()).unwrap();
@@ -238,11 +236,8 @@ mod tests {
             ..Default::default()
         };
         let mut confirm: Task<'_, _> = Box::pin(hal.ui().confirm(&params));
-        let subscriber =
-            tracing_subscriber::registry().with(crate::actions::ScreenLayer { quiet: true });
-        tracing::subscriber::with_default(subscriber, || {
-            assert!(spin(&mut confirm).is_pending());
-        });
+        crate::actions::init(true);
+        assert!(spin(&mut confirm).is_pending());
         client.write_all(b"{\"event\":\"accept\"}\n").unwrap();
         let start = Instant::now();
         // Skip six frames (100 ms) during the pinch.
@@ -262,14 +257,11 @@ mod tests {
     #[async_test::test]
     async fn test_input_poll_reject_after_typing() {
         use bitbox_hal::ui::{CanCancel, EnterStringParams, UserAbort};
-        use tracing_subscriber::prelude::*;
 
         let mut hal = Backend::init_hal().unwrap();
         let mut input = Input::bind(0).unwrap();
         let mut client = TcpStream::connect(input.socket.addr()).unwrap();
-        let subscriber =
-            tracing_subscriber::registry().with(crate::actions::ScreenLayer { quiet: true });
-        let _guard = tracing::subscriber::set_default(subscriber);
+        crate::actions::init(true);
         let params = EnterStringParams {
             longtouch: true,
             pin: true,

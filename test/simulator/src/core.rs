@@ -91,7 +91,6 @@ impl SimulatorLoop {
         if self.connection.take().is_some() {
             // Until startup completes, the screen stack belongs to the startup task.
             if self.startup_task.is_none() {
-                crate::actions::clear();
                 let mut hal = SimulatorHal::default();
                 bitbox02_rust::hww::reset_session(&mut hal);
                 self.transport = hww_transport();

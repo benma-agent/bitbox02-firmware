@@ -296,7 +296,7 @@ dependencies = [
 name = "bitbox-hal"
 version = "0.1.0"
 dependencies = [
- "tracing",
+ "serde",
  "zeroize",
 ]
 
@@ -2699,7 +2699,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
- "tracing-serde",
  "tracing-subscriber",
  "util",
  "winit",
@@ -2944,16 +2943,6 @@ checksum = "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3"
 dependencies = [
  "log",
  "once_cell",
- "tracing-core",
-]
-
-[[package]]
-name = "tracing-serde"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9ce3ac3b993e76bff41d19cde2460435c03546dccdbf77255452bacf9e768bba"
-dependencies = [
- "serde",
  "tracing-core",
 ]
 

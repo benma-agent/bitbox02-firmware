@@ -925,7 +925,7 @@ pub fn is_tickless() -> bool {
 }
 
 pub async fn choose_orientation() -> bool {
-    log_screen!(simple("orientation"));
+    log_screen!(orientation());
     // Shared between the async context and the c callback
     struct SharedState {
         waker: Option<Waker>,
@@ -955,7 +955,7 @@ pub async fn choose_orientation() -> bool {
     #[cfg(feature = "simulator")]
     {
         extern "C" fn on_ready() {
-            log_screen!(simple("orientation_ready"));
+            log_screen!(orientation_ready());
         }
         unsafe {
             bitbox02_sys::orientation_arrows_configure_simulator(

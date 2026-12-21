@@ -11,15 +11,9 @@ mod tcp;
 #[cfg(test)]
 mod tests;
 
-use bitbox_hal::ui::log::TARGET as SCREEN_TARGET;
 use clap::Parser;
 use std::error::Error;
-use tracing_subscriber::{
-    EnvFilter,
-    filter::{LevelFilter, filter_fn},
-    fmt,
-    prelude::*,
-};
+use tracing_subscriber::{EnvFilter, filter::LevelFilter};
 
 const EDITION: &str = if cfg!(feature = "edition-btc-only") {
     "btc-only"
@@ -92,16 +86,11 @@ fn main() -> Result<(), Box<dyn Error>> {
             .with_default_directive(LevelFilter::INFO.into())
             .from_env_lossy()
     };
-    let screens = actions::ScreenLayer { quiet: args.quiet }
-        .with_filter(filter_fn(|meta| meta.target() == SCREEN_TARGET));
-    let diagnostics = fmt::layer()
+    tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
-        .with_filter(filter_fn(|meta| meta.target() != SCREEN_TARGET))
-        .with_filter(filter);
-    tracing_subscriber::registry()
-        .with(screens)
-        .with(diagnostics)
+        .with_env_filter(filter)
         .init();
+    actions::init(args.quiet);
     signals::install()?;
     tracing::info!("{} {EDITION} simulator ({PROFILE})", backend::NAME);
     if args.nogui {
