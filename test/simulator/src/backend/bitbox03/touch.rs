@@ -25,9 +25,6 @@ enum Gesture {
 
 impl Gesture {
     fn resolve(action: Action, prompt: Prompt) -> Self {
-        // LVGL computes the slider knob's hit area when drawing. An action can
-        // arrive before the first refresh of a newly loaded screen.
-        LvDisplay::get_default().unwrap().refresh_now().unwrap();
         let keyboard = matches!(prompt, Prompt::Entry { keyboard: true, .. });
         match action {
             Action::Accept if prompt.longtouch() && !keyboard => Self::SlideToConfirm,
@@ -75,6 +72,13 @@ impl TouchInput {
         let Some(gesture) = event.gesture(Gesture::resolve) else {
             return Ok(());
         };
+        // LVGL computes hit areas when drawing. Even a raw tap can arrive
+        // before the first refresh of a newly loaded screen.
+        if self.active.is_none()
+            && let Some(display) = LvDisplay::get_default()
+        {
+            display.refresh_now().unwrap();
+        }
         let (x, y) = match gesture {
             Gesture::SlideToConfirm => {
                 for x in (60..=420).step_by(60) {
