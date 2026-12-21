@@ -55,7 +55,7 @@ class SocketDevice(PhysicalLayer):
         while len(result) < size:
             chunk = self.connection.recv(size - len(result))
             if not chunk:
-                raise OSError("Simulator disconnected")
+                raise ConnectionError("Simulator disconnected")
             result.extend(chunk)
         return bytes(result)
 
@@ -282,7 +282,7 @@ class SimulatorTestCase(unittest.TestCase):
     def reset_and_reconnect(self, simulator, api):
         request = hww_pb2.Request()
         request.reset.SetInParent()
-        with self.assertRaisesRegex(OSError, "Simulator disconnected"):
+        with self.assertRaises(ConnectionError):
             api._msg_query(request)
         with self.assertRaises(OSError):
             api.device_info()
